@@ -100,11 +100,10 @@ export function city(texts, wide = 1) {
   const deep = new List(Uint16Array), rect = new List(Float32Array), cells = new List(Float32Array), owner = new List(Uint32Array)
   const hills = new Float32Array(HILLS * HILLS)
   const put = (w, x0, y0, x1, y1) => {
-    const h = top.a[w], a = x0 / wide, b = y0 * wide, c = x1 / wide, d = y1 * wide
+    const a = x0 / wide, b = y0 * wide, c = x1 / wide, d = y1 * wide
     cells.push(a); cells.push(b); cells.push(c); cells.push(d)
     owner.push(w)
-    for (let j = Math.ceil(b * HILLS); j < d * HILLS && j < HILLS; j++)
-      for (let i = Math.ceil(a * HILLS); i < c * HILLS && i < HILLS; i++) hills[j * HILLS + i] = h
+    hill(hills, top.a[w], a, b, c, d)
   }
   par.push(-1); tok.push(-1); bot.push(-SLAB); top.push(0); area.push(1); deep.push(0)
   for (const v of [0, 0, wide, 1 / wide]) rect.push(v)
@@ -159,6 +158,32 @@ export function city(texts, wide = 1) {
     }
   }
   return { wide, par: par.done(), tok: tok.done(), bot: bot.done(), top: top.done(), area: area.done(), deep: deep.done(), rect: rect.done(), cells: cells.done(), owner: owner.done(), hills }
+}
+
+/** a city from the start of a session in few bytes: its plots to 1 / 65535 of the ground */
+export function freeze(c) {
+  const n = c.par.length, m = c.owner.length, fine = v => Uint16Array.from(v, x => Math.round(Math.min(Math.max(x, 0), 1) * 65535))
+  const parts = [new Uint32Array([n, m]), c.par, Float32Array.from(c.top), Float32Array.from(c.area), c.rect, c.owner, fine(c.cells), Uint16Array.from(c.tok)]
+  return new Blob(parts)
+}
+
+export function thaw(b) {
+  const [n, m] = new Uint32Array(b, 0, 2)
+  let at = 8
+  const take = (Type, k) => { const a = new Type(b, at, k); at += a.byteLength; return a }
+  const par = take(Int32Array, n), top = Float64Array.from(take(Float32Array, n)), area = Float64Array.from(take(Float32Array, n)), rect = take(Float32Array, 4 * n)
+  const owner = take(Uint32Array, m), cells = Float32Array.from(take(Uint16Array, 4 * m), v => v / 65535), tok = Int32Array.from(take(Uint16Array, n))
+  const bot = new Float64Array(n), deep = new Uint16Array(n), hills = new Float32Array(HILLS * HILLS)
+  bot[0] = -SLAB
+  tok[0] = -1
+  for (let w = 1; w < n; w++) { bot[w] = top[par[w]]; deep[w] = deep[par[w]] + 1 }
+  for (let i = 0; i < m; i++) hill(hills, top[owner[i]], ...cells.subarray(4 * i, 4 * i + 4))
+  return { wide: 1, par, tok, bot, top, area, deep, rect, cells, owner, hills }
+}
+
+function hill(hills, h, a, b, c, d) {
+  for (let j = Math.ceil(b * HILLS); j < d * HILLS && j < HILLS; j++)
+    for (let i = Math.ceil(a * HILLS); i < c * HILLS && i < HILLS; i++) hills[j * HILLS + i] = h
 }
 
 /** the first place from a to b with a word of at least w */

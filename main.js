@@ -4,6 +4,8 @@
 import { Renderer, View } from './render.js'
 import { Tokenizer, END } from './tokenizer.js'
 import { Journey } from './journey.js'
+import { fetchInfo, fetchWords, fetchCity } from './load.js'
+import { thaw } from './city.js'
 
 const $ = s => document.querySelector(s)
 const canvas = $('#city'), phrase = $('#phrase'), label = $('#label'), status = $('#status'), form = $('#caption')
@@ -11,7 +13,10 @@ const NAMES = { tinystories: 'TinyStories', gpt2: 'GPT-2' }
 const BITS = [8, 10, 12]                   // follow texts down to probability 2^-bits, in steps
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 
+const IDEAS = [...$('#ideas').querySelectorAll('button')].map(b => b.textContent)       // their cities are built beforehand
 const known = {}                           // model -> its info, order, color, and the place of every token in the tree
+const ready = {}                           // model -> whether it has its weights
+let early = false                          // the city you see is one that was built beforehand
 let name, text, ticket = 0
 let context = []                           // token ids
 let steps = []                             // where you came from: { city, context, word, view }
@@ -39,8 +44,8 @@ function trouble(message) {
 function ask(ids, wide = 1, bits = BITS) {
   const { place } = known[name]
   worker.postMessage({ model: name, ticket: ++ticket, context: ids.map(i => place[i]), wide, bits })
-  status.textContent = `${NAMES[name]} is reading`
-  reading = true
+  reading = !!ready[name]
+  if (reading) status.textContent = `${NAMES[name]} is reading`
 }
 
 /** a new phrase, or another model for the same one */
@@ -52,9 +57,11 @@ function start(model, what) {
   try { localStorage.model = model } catch {}
   trouble()
   ticket++
+  $('#bar').hidden = true
   if (!known[model]) {
     status.textContent = `Loading ${NAMES[model]}`
-    worker.postMessage({ model, ticket })
+    worker.postMessage({ model })          // it can start with the weights right away
+    learn(model).then(() => { if (name === model) start(name, text) }, e => { if (name === model) trouble(e.message) })
     return
   }
   const { info } = known[model]
@@ -66,25 +73,40 @@ function start(model, what) {
   buttons()
   hide()
   ask(context)
+  early = false
+  const mine = ticket, idea = IDEAS.indexOf(what)
+  if (!ready[model] && idea >= 0) fetchCity('models/', info, idea).then(b => {
+    if (!b || !fresh || ticket !== mine) return
+    arrive(thaw(b))
+    early = true
+  })
+}
+
+/** the words of a model: enough to look at its cities */
+async function learn(model) {
+  const info = await fetchInfo('models/', model), { order, color } = await fetchWords('models/', info), place = new Uint16Array(order.length)
+  order.forEach((t, i) => { place[t] = i })
+  known[model] = { info, order, color, place }
 }
 
 worker.onerror = e => trouble(`The app could not start its worker. ${e.message ?? ''}`)
 worker.onmessage = ({ data: m }) => {
   if (m.type === 'loading') {
-    if (m.model === name && !known[name]) status.textContent = `Loading ${NAMES[name]}, ${Math.floor(100 * m.part)}%`
-  } else if (m.type === 'model') {
-    const place = new Uint16Array(m.order.length)
-    m.order.forEach((t, i) => { place[t] = i })
-    known[m.model] = { ...m, place }
-    if (m.model === name) start(name, text)
+    if (m.model !== name || !known[name]) return
+    status.textContent = `Downloading ${NAMES[name]}, ${Math.round(100 * m.part)}% of ${Math.round(known[name].info.download / 1e6)} MB. ${early ? 'Look around until it is ready.' : 'Only this once.'}`
+    $('#bar').hidden = false
+    $('#bar').value = m.part
   } else if (m.type === 'error') {
-    if (m.ticket !== ticket) return
+    if (m.ticket !== ticket && m.model !== name) return
+    $('#bar').hidden = true
     status.textContent = ''
     reading = false
     trouble(m.message)
   } else if (m.type === 'city' && m.ticket === ticket) {
+    ready[name] = true
     reading = !m.last
-    arrive(m.city)
+    $('#bar').hidden = true
+    if (!early || m.last || pending >= 0) { early = false; arrive(m.city) }
     status.textContent = `${NAMES[name]} read ${number(m.texts)} phrases in ${(m.ms / 1000).toFixed(m.ms < 9950 ? 1 : 0)} s on your GPU${m.last ? '' : ' so far'}`
   }
 }
@@ -453,22 +475,30 @@ function tick(now) {
   }
   pin()
   const busy = renderer.flying > 1
-  if (dirty || !reading) renderer.frame(view, dirty)
+  if (dirty || !reading) renderer.frame(view, dirty, reading || !ready[name])
   if (!busy) dirty = false
 }
 
 async function main() {
-  renderer = await Renderer.start(canvas).catch(e => { console.error(e); return null })
-  document.body.classList.toggle('stuck', !renderer)
-  if (!renderer) return trouble('This page runs the language model on your own GPU, and this browser does not offer it one. Open the page in a current Chrome, Edge or Safari 26, with hardware acceleration turned on.')
-  renderer.device.lost.then(e => trouble(`The GPU stopped drawing. Reload the page to start again. ${e.message}`))
-  words = await Tokenizer.load('merges.txt')
   const [, model, what] = location.hash.match(/^#(\w+)\/(.*)$/) ?? []
   let kept
   try { kept = localStorage.model } catch {}
   let first = 'Once upon a'
   try { if (what) first = decodeURIComponent(what) } catch {}
-  start(NAMES[model] ? model : NAMES[kept] ? kept : 'tinystories', first)
+  const chosen = NAMES[model] ? model : NAMES[kept] ? kept : 'tinystories'
+  $(`#models [value=${chosen}]`).checked = true
+  phrase.value = first
+  fit()
+  if (navigator.gpu) worker.postMessage({ model: chosen })       // all of this side by side
+  const learning = learn(chosen), reading = Tokenizer.load('merges.txt')
+  learning.catch(() => {})                 // start() tries again and says what is wrong
+  renderer = await Renderer.start(canvas).catch(e => { console.error(e); return null })
+  document.body.classList.toggle('stuck', !renderer)
+  if (!renderer) return trouble('This page runs the language model on your own GPU, and this browser does not offer it one. Open the page in a current Chrome, Edge or Safari 26, with hardware acceleration turned on.')
+  renderer.device.lost.then(e => trouble(`The GPU stopped drawing. Reload the page to start again. ${e.message}`))
+  words = await reading
+  await learning.catch(() => {})
+  start(chosen, first)
   requestAnimationFrame(tick)
 }
 

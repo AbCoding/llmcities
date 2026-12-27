@@ -8,11 +8,11 @@ let ticket = 0
 
 self.onmessage = async ({ data: q }) => {
   const mine = q.ticket
-  ticket = mine
+  if (q.context) ticket = mine             // without one, it is only about getting ready
   try {
-    models[q.model] ??= Model.load('models/', q.model, part => self.postMessage({ type: 'loading', model: q.model, part }))
+    models[q.model] ??= Model.load('models/', q.model, percent(part => self.postMessage({ type: 'loading', model: q.model, part })))
     const model = await models[q.model].catch(e => { delete models[q.model]; throw e })
-    if (!q.context) return self.postMessage({ type: 'model', model: q.model, info: strip(model.info), order: model.order, color: model.color })
+    if (!q.context) return
     await queue(async () => {
       if (ticket !== mine) return
       const start = performance.now(), texts = new Texts(model, q.context)
@@ -34,4 +34,5 @@ self.onmessage = async ({ data: q }) => {
 let last = Promise.resolve()
 const queue = f => last = last.catch(() => {}).then(f)
 
-const strip = ({ tensors, source, ...info }) => info
+/** tell only when it makes a difference of one percent */
+const percent = tell => { let old = -1; return part => { const p = Math.floor(100 * part); if (p > old) tell((old = p) / 100) } }

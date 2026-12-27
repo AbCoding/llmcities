@@ -1,25 +1,28 @@
 // Packs a model from its authors' own file, the way export.py does it. The recipe
 // says where in that file the numbers of every tensor are.
 
-export async function convert(info, start, progress) {
-  const { source, vocab, dim, tensors, bytes, sha256 } = info
-  const r = await fetch(source.url)
-  if (!r.ok) throw new Error(`${new URL(source.url).host} did not send ${info.label} (${r.status}). Try again later, or choose the other model.`)
-  const raw = new Uint8Array(source.bytes), reader = r.body.getReader()
-  for (let n = 0;;) {
-    const { value, done } = await reader.read()
-    if (done) {
-      if (n !== raw.length) throw new Error(`The download of ${info.label} is incomplete. Reload the page to try again.`)
-      break
-    }
-    if (n + value.length > raw.length) throw new Error(`The file of ${info.label} is not the one this page was made for.`)
-    raw.set(value, n)
-    progress((n += value.length) / raw.length)
+import { download, fetchWords } from './load.js'
+
+const wrong = info => new Error(`The file of ${info.label} is not the one this page was made for.`)
+
+export async function convert(base, info, progress) {
+  const { source, vocab, dim, at: place, bytes, version } = info, raw = new Uint8Array(source.bytes)
+  // only the stretches of the file that hold weights
+  const parts = []
+  for (const [from, count] of Object.values(source.recipe).flat().sort((a, b) => a[0] - b[0])) {
+    const last = parts.at(-1), to = from + 4 * count
+    if (last && from - last[1] < 1 << 18 && to - last[0] < 24 << 20) last[1] = Math.max(last[1], to)
+    else parts.push([from, to])
   }
-  const out = new Uint8Array(bytes), order = new Uint16Array(start.buffer, 0, vocab)
-  out.set(start)
+  const all = parts.reduce((n, [a, b]) => n + b - a, 0), got = parts.map(() => 0)
+  const [{ order }] = await Promise.all([fetchWords(base, info), ...parts.map(async ([a, b], i) => {
+    const part = await download(source.url, n => { got[i] = n; progress(got.reduce((x, y) => x + y) / all) }, { headers: { Range: `bytes=${a}-${b - 1}` } })
+    if (part.length !== b - a) throw wrong(info)
+    raw.set(part, a)
+  })])
+  const out = new Uint8Array(bytes)
   for (const [key, pieces] of Object.entries(source.recipe)) {
-    let at = tensors[key][0] / 2
+    let at = place[key] / 2
     const to = new Uint16Array(out.buffer)
     for (const [from, count, factor] of pieces) {
       const f = new Float32Array(raw.slice(from, from + 4 * count).buffer)       // a copy, because it may start anywhere
@@ -29,7 +32,7 @@ export async function convert(info, start, progress) {
     }
   }
   const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', out)), b => b.toString(16).padStart(2, '0')).join('')
-  if (hash !== sha256) throw new Error(`The file of ${info.label} is not the one this page was made for.`)
+  if (hash !== version) throw wrong(info)
   return out
 }
 

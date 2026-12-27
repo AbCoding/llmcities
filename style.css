@@ -112,3 +112,9 @@ button:focus-visible { outline: 2px solid var(--dust); outline-offset: -1px; }
   nav button { padding: 6px 8px; white-space: nowrap; }
   #trail li button, #trail p { padding-left: 0; }
 }
+
+#bar { display: block; appearance: none; width: 256px; height: 3px; margin: 8px 0 0 34px; border: 0; background: var(--ground); }
+#bar::-webkit-progress-bar { background: var(--ground); }
+#bar::-webkit-progress-value { background: #19b39b; }
+#bar::-moz-progress-bar { background: #19b39b; }
+@media (max-width: 720px) { #bar { margin-left: 0; } }

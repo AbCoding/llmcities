@@ -7,6 +7,10 @@
 <meta name="description" content="Every phrase is a city of the words a language model could say next, built on your own GPU.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='%234a4568' d='M1 11h14v4H1z'/><path fill='%2319b39b' d='M2 6h6v5H2z'/><path fill='%23b9772f' d='M8 2h5v9H8z'/></svg>">
 <link rel="stylesheet" href="style.css">
+<link rel="preconnect" href="https://huggingface.co" crossorigin>
+<link rel="preload" href="merges.txt" as="fetch" crossorigin>
+<link rel="modulepreload" href="render.js"><link rel="modulepreload" href="shaders.js"><link rel="modulepreload" href="tokenizer.js"><link rel="modulepreload" href="journey.js">
+<link rel="modulepreload" href="load.js"><link rel="modulepreload" href="convert.js"><link rel="modulepreload" href="city.js"><link rel="modulepreload" href="model.js">
 <script type="module" src="main.js"></script>
 </head>
 <body>
@@ -19,6 +23,7 @@
     <label><input type="radio" name="model" value="gpt2"><i style="--side: 22px"></i><span><b>GPT-2</b> <small>124M parameters, slower, knows the web of 2019</small></span></label>
   </fieldset>
   <p id="status" role="status"></p>
+  <progress id="bar" max="1" hidden aria-label="Download"></progress>
 </header>
 
 <nav>

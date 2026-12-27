@@ -6,7 +6,7 @@
 // them up through the list of slots that lead to it. Nothing is ever copied,
 // and texts of any length can be read side by side.
 
-import { convert } from './convert.js'
+import { fetchInfo, fetchWeights } from './load.js'
 
 export const BUCKETS = 256                 // the words are cut into this many branches of the tree
 const BATCH = 128                          // texts read at once
@@ -17,6 +17,25 @@ const F = GPUBufferUsage
 const pair = 'fn half4(v: vec2u) -> vec4f { return vec4f(unpack2x16float(v.x), unpack2x16float(v.y)); }\n'
 
 const SHADERS = {
+  widen: `
+struct Params { size: u32, columns: u32, exact: u32, spare: u32, which: vec4u }
+@group(0) @binding(0) var<uniform> P: Params;
+@group(0) @binding(1) var<storage, read> eight: array<u32>;
+@group(0) @binding(2) var<storage, read> scale: array<u32>;        // one for every 32 weights
+@group(0) @binding(3) var<storage, read> kept: array<u32>;         // the channels that are stored exactly
+@group(0) @binding(4) var<storage, read_write> W: array<vec2u>;
+@compute @workgroup_size(256) fn main(@builtin(global_invocation_id) g: vec3u) {
+  if (g.x >= P.size) { return; }
+  let b = g.x / 8;
+  var v = vec4f(unpack4xI8(eight[g.x])) * unpack2x16float(scale[b / 2])[b % 2];
+  let row = g.x * 4 / P.columns; let first = g.x * 4 % P.columns;
+  for (var i = 0u; i < P.exact; i++) {
+    let c = P.which[i] - first; let k = row * P.exact + i;
+    if (c < 4) { v[c] = unpack2x16float(kept[k / 2])[k % 2]; }
+  }
+  W[g.x] = vec2u(pack2x16float(v.xy), pack2x16float(v.zw));
+}`,
+
   // y = x W^T + b, four texts and four outputs at a time
   matmul: pair + `
 override K: u32; override M: u32; override BIAS: bool;
@@ -212,51 +231,41 @@ export function branches(V) {
 }
 
 export class Model {
-  /** fetch a packed model and stream it onto the GPU */
+  /** fetch a packed model onto the GPU. progress is called with the part of the download that is done */
   static async load(base, name, progress = () => {}) {
-    const r = await fetch(`${base}${name}.json`)
-    if (!r.ok) throw new Error(`models/${name}.json is missing. Run: python web/export.py ${name}`)
-    const info = await r.json(), m = new Model()
+    const m = new Model(), info = m.info = await fetchInfo(base, name)
     const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' })
     if (!adapter) throw new Error('This browser offers no GPU to web pages.')
     m.device = await adapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize, maxBufferSize: adapter.limits.maxBufferSize } })
     m.lost = m.device.lost.then(e => { if (e.reason !== 'destroyed') throw new Error('The GPU stopped: ' + e.message) })
     m.lost.catch(() => {})
-    m.info = info
-    m.weights = {}
-    const parts = Object.entries(info.tensors).map(([key, [at, size]]) => ({ key, at, size }))
-    const keep = {}
-    for (const p of parts) {
-      if (p.key === 'order' || p.key === 'color') keep[p.key] = new Uint8Array(p.size)
-      else m.weights[p.key] = m.device.createBuffer({ label: p.key, size: p.size, usage: F.STORAGE | F.COPY_DST })
-    }
-    const STEP = 1 << 22, chunk = new Uint8Array(STEP)
-    let i = 0, inPart = 0, fill = 0, done = 0
-    const flush = () => {
-      if (!fill) return
-      const p = parts[i]
-      if (keep[p.key]) keep[p.key].set(chunk.subarray(0, fill), inPart)
-      else m.device.queue.writeBuffer(m.weights[p.key], inPart, chunk, 0, fill)
-      inPart += fill
-      fill = 0
-      if (inPart === p.size) { i++; inPart = 0 }
-    }
-    for await (const value of packed(base, info, progress)) {
-      for (let o = 0; o < value.length;) {
-        const n = Math.min(value.length - o, STEP - fill, parts[i].size - inPart - fill)
-        chunk.set(value.subarray(o, o + n), fill)
-        fill += n
-        o += n
-        if (fill === STEP || inPart + fill === parts[i].size) flush()
-      }
-      done += value.length
-      if (!info.source) progress(done / info.bytes)
-    }
-    if (done !== info.bytes) throw new Error(`The download of ${info.label} is incomplete. Reload the page to try again.`)
-    m.order = new Uint16Array(keep.order.buffer, 0, info.vocab)
-    m.color = new Float32Array(keep.color.buffer)
-    await m.build()
+    m.weights = Object.fromEntries(Object.entries(info.tensors).map(([label, size]) => [label, m.device.createBuffer({ label, size, usage: F.STORAGE | F.COPY_DST })]))
+    const widen = await m.pipeline('widen')
+    await Promise.all([m.build(), fetchWeights(base, info, progress, (key, t, bytes) => {
+      if (t.half) return m.device.queue.writeBuffer(m.weights[key], 0, bytes, ...t.half)
+      m.widen(widen, m.weights[key], t, bytes)
+    })])
     return m
+  }
+
+  /** from 8 bits and a scale per block to the 16 bits that the other shaders read */
+  widen(pipe, out, t, bytes) {
+    const { device } = this, put = (at, size) => { const b = this.buffer(Math.max(size, 16)); device.queue.writeBuffer(b, 0, bytes, at, size); return b }
+    const P = this.buffer(32, F.UNIFORM | F.COPY_DST), used = [P, put(...t.eight), put(...t.scale), put(...t.kept)]
+    device.queue.writeBuffer(P, 0, new Uint32Array([out.size / 8, t.columns, t.exact.length, 0, ...t.exact]))
+    const e = device.createCommandEncoder(), p = e.beginComputePass()
+    p.setPipeline(pipe)
+    p.setBindGroup(0, device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [...used, out].map((buffer, binding) => ({ binding, resource: { buffer } })) }))
+    p.dispatchWorkgroups(Math.ceil(out.size / 8 / 256))
+    p.end()
+    device.queue.submit([e.finish()])
+    used.forEach(b => b.destroy())
+  }
+
+  pipeline(kind, constants = {}) {
+    return this.device.createComputePipelineAsync({
+      label: kind, layout: 'auto', compute: { module: this.device.createShaderModule({ label: kind, code: SHADERS[kind] }), constants },
+    })
   }
 
   buffer(size, usage = F.STORAGE | F.COPY_DST | F.COPY_SRC) {
@@ -265,9 +274,7 @@ export class Model {
 
   async build() {
     const { info, device } = this, { dim, heads, vocab } = info, D = dim / 4, V = Math.ceil(vocab / 4)
-    const make = async (kind, constants = {}) => device.createComputePipelineAsync({
-      label: kind, layout: 'auto', compute: { module: device.createShaderModule({ label: kind, code: SHADERS[kind] }), constants },
-    })
+    const make = (kind, constants) => this.pipeline(kind, constants)
     const all = {
       embed: make('embed', { D }), norm: make('norm', { D }), store: make('store', { D }), add: make('add', { D }), gelu: make('gelu', { D: 4 * D }),
       qkv: make('matmul', { K: D, M: 3 * D, BIAS: 1 }), square: make('matmul', { K: D, M: D, BIAS: 1 }), up: make('matmul', { K: D, M: 4 * D, BIAS: 1 }),
@@ -405,30 +412,4 @@ export class Next {
     }
     this.kids = null                       // word -> slot, for the texts that go on
   }
-}
-
-/** the bytes of a packed model, piece by piece. The browser keeps them, so that they are only downloaded once */
-async function* packed(base, info, progress) {
-  const store = await globalThis.caches?.open('llm-cities').catch(() => null), address = f => new URL(`${base}${f}?${info.sha256.slice(0, 16)}`, location.href).href
-  const files = info.source ? [`${info.name}.packed`] : info.files, get = async f => {
-    const r = await fetch(address(f))
-    if (!r.ok) throw new Error(`Could not load ${f} (${r.status}). Reload the page to try again.`)
-    return r
-  }
-  for (const f of files) {
-    let r = await store?.match(address(f))
-    if (!r) {
-      r = info.source ? new Response(await convert(info, new Uint8Array(await (await get(info.files[0])).arrayBuffer()), progress)) : await get(f)
-      store?.put(address(f), r.clone()).catch(() => {})       // no room: download it again next time
-    }
-    const reader = r.body.getReader()
-    for (;;) {
-      const { value, done } = await reader.read()
-      if (done) break
-      yield value
-    }
-  }
-  // forget older versions of this model
-  const mine = new URL(`${base}${info.name}`, location.href).href, now = files.map(address)
-  for (const q of await store?.keys() ?? []) if (/^[.?]/.test(q.url.slice(mine.length)) && q.url.startsWith(mine) && !now.includes(q.url)) store.delete(q)
 }

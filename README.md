@@ -11,14 +11,14 @@ Edge or Safari 26. The phrases you type never leave your browser.
 
 | Model | Size | First visit |
 |---|---|---|
-| TinyStories | 20M parameters | 112 MB. Fast, but it has only read simple children's stories |
-| GPT-2 | 124M parameters | 250 MB. General English |
+| TinyStories | 20M parameters | 79 MB. Fast, but it has only read simple children's stories |
+| GPT-2 | 124M parameters | 118 MB. General English |
 
 To run a copy: `python -m http.server 8765`, then open http://localhost:8765.
 
 ## Credits
 
-- GPT-2 is by OpenAI. `models/gpt2.*` are its weights in 16 bits, and `merges.txt` is its
+- GPT-2 is by OpenAI. `models/gpt2.*` are its weights, rounded to 8 bits, and `merges.txt` is its
   vocabulary, under the license in `GPT-2-LICENSE.txt`.
 - TinyStories-8M is by Ronen Eldan and Yuanzhi Li ([paper](https://arxiv.org/abs/2305.07759)).
   Its weights are not in this repository: your browser downloads them from

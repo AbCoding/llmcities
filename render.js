@@ -8,7 +8,7 @@ const FOV = 28 * Math.PI / 180
 const SPAN = 2 * Math.tan(FOV / 2)
 const SETTLED = 128                        // samples of a finished picture
 const SHOW = new Set([4, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 112, 128])
-const LENS = .0025                         // how far the lens is open: what is not in the middle blurs a little
+const PIXELS = 2.4e6                       // draw at most this many, fewer if this GPU is slow
 const F = GPUBufferUsage
 const add = (a, b, k = 1) => a.map((v, i) => v + k * b[i])
 
@@ -75,7 +75,7 @@ export class Renderer {
     r.context = canvas.getContext('webgpu')
     r.format = navigator.gpu.getPreferredCanvasFormat()
     r.context.configure({ device, format: r.format, alphaMode: 'opaque' })
-    r.pixels = 1.8e6                       // draw at most this many, fewer if this GPU is slow
+    r.pixels = PIXELS
     r.times = []
     r.flying = 0
     r.n = 0
@@ -208,14 +208,14 @@ export class Renderer {
     const w = SPAN * Math.max(aspect, 1), h = SPAN * Math.max(1 / aspect, 1)
     const light = [0, 1, 2].map(i => -.74 * r[i] + (i === 1 ? .66 : 0) + .30 * [-r[2], 0, r[0]][i]), l = Math.hypot(...light)      // from the left, a little behind you
     const out = new Float32Array(32)
-    out.set([...add(view.at, f, -view.away), city.wide, ...f, this.roof, ...r.map(v => v * w), h / H, ...u.map(v => v * h), LENS * view.away,
+    out.set([...add(view.at, f, -view.away), city.wide, ...f, this.roof, ...r.map(v => v * w), h / H, ...u.map(v => v * h), 0,
       ...light.map(v => v / l), view.away, W, H, 0, Math.max(city.wide, 1 / city.wide) * (1 + .35 * this.roof), x, y])
     new Uint32Array(out.buffer)[22] = this.n
     return out
   }
 
-  /** draw one frame. Returns whether there is more to come */
-  frame(view, moved) {
+  /** draw one frame. shared: a model is using the GPU too, so how long it takes says nothing. Returns whether there is more to come */
+  frame(view, moved, shared) {
     if (!this.city || !this.after || this.flying > 1) return true
     if (!moved && this.n >= SETTLED) return false
     const { device, W, H, pipe, image: i, after, pass } = this
@@ -257,7 +257,7 @@ export class Renderer {
     const start = performance.now(), alone = this.flying === 1
     device.queue.onSubmittedWorkDone().then(() => {
       this.flying--
-      if (moved && alone) this.pace(performance.now() - start)
+      if (moved && alone && !shared) this.pace(performance.now() - start)
     })
     return true
   }
@@ -270,11 +270,12 @@ export class Renderer {
     p.end()
   }
 
-  /** draw fewer pixels if even the simple picture takes too long */
+  /** draw fewer pixels if even the simple picture takes too long, and more again when it does not */
   pace(ms) {
     this.times.push(ms)
     if (this.times.length < 12) return
     if (Math.min(...this.times) > 30 && this.pixels > 3e5) this.pixels *= .6
+    else if (Math.max(...this.times) < 9 && this.pixels < PIXELS) this.pixels = Math.min(this.pixels / .6, PIXELS)
     this.times = []
   }
 

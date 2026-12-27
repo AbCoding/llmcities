@@ -37,8 +37,8 @@ struct View {
   eye: vec3f, wide: f32,
   F: vec3f, roof: f32,
   X: vec3f, pixel: f32,                    // X and Y span the picture, pixel is the size of one at distance 1
-  Y: vec3f, lens: f32,
-  light: vec3f, focus: f32,
+  Y: vec3f, spare1: f32,
+  light: vec3f, spare2: f32,
   size: vec2f, first: u32, reach: f32,     // reach: how far the light goes over the floor
   cursor: vec2f, spare: vec2f,
 }
@@ -227,19 +227,13 @@ fn seen(p: vec3f, d: vec3f) -> vec3f {
   rand();
   if (U.first == 0) { lit[i] = vec4f(); extra[i] = vec4f(); albedo[i] = vec4f(); guide[i] = vec4f(); full[i] = vec4f(); }
   let at = (vec2f(g.xy) + vec2f(rand(), rand())) / U.size;
-  var d = U.F + (at.x - .5) * U.X + (.5 - at.y) * U.Y;
-  var eye = U.eye;
-  if (U.lens > 0) {                        // a real lens: only one distance is perfectly sharp
-    let r = U.lens * sqrt(rand()); let a = rand() * 2 * PI;
-    let o = r * (cos(a) * normalize(U.X) + sin(a) * normalize(U.Y));
-    eye += o; d -= o / U.focus;
-  }
-  let h = meet(eye, d);
+  let d = U.F + (at.x - .5) * U.X + (.5 - at.y) * U.Y;
+  let h = meet(U.eye, d);
   if (h.face < 0) {
     extra[i] += vec4f(BACK, 0); full[i] += vec4f(BACK, 0); guide[i] += vec4f(0, 0, 0, 50);
     return;
   }
-  let p = eye + h.t * d; let f = facing(h.face, d);
+  let p = U.eye + h.t * d; let f = facing(h.face, d);
   var w = 0;
   if (h.face < 3) { w = word_at(p, f, h.face); }
   let n = normal(p, f, h.face, w, h.t * U.pixel);
