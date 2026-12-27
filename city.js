@@ -160,6 +160,17 @@ export function city(texts, wide = 1) {
   return { wide, par: par.done(), tok: tok.done(), bot: bot.done(), top: top.done(), area: area.done(), deep: deep.done(), rect: rect.done(), cells: cells.done(), owner: owner.done(), hills }
 }
 
+/** a random next word, as likely as the model thinks it is: a block on the ground, by its area. never: a word to leave out */
+export function sample(c, never, random = Math.random) {
+  let all = 0, pick = -1
+  for (let w = 1; w < c.par.length; w++) {
+    if (c.par[w] !== 0 || c.tok[w] === never) continue
+    all += c.area[w]
+    if (random() * all < c.area[w]) pick = w
+  }
+  return pick
+}
+
 /** a city from the start of a session in few bytes: its plots to 1 / 65535 of the ground */
 export function freeze(c) {
   const n = c.par.length, m = c.owner.length, fine = v => Uint16Array.from(v, x => Math.round(Math.min(Math.max(x, 0), 1) * 65535))

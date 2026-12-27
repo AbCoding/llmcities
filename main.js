@@ -5,7 +5,7 @@ import { Renderer, View } from './render.js'
 import { Tokenizer, END } from './tokenizer.js'
 import { Journey } from './journey.js'
 import { fetchInfo, fetchWords, fetchCity } from './load.js'
-import { thaw } from './city.js'
+import { thaw, sample } from './city.js'
 
 const $ = s => document.querySelector(s)
 const canvas = $('#city'), phrase = $('#phrase'), label = $('#label'), status = $('#status'), form = $('#caption')
@@ -22,6 +22,7 @@ let context = []                           // token ids
 let steps = []                             // where you came from: { city, context, word, view }
 let city = null, view = null, goal = null, before = null
 let pending = -1                           // the word you are on your way to
+let chance = false                         // a random word is wanted as soon as you have arrived
 let moved = false                          // until you move, the view fits the city as it grows
 let dirty = true, fresh = true             // fresh: the next city is a new one
 let rise = null                            // the city going up: { start, seconds, turn }
@@ -70,6 +71,7 @@ function start(model, what) {
   pending = -1
   fresh = true
   whole = null
+  chance = false
   buttons()
   hide()
   ask(context)
@@ -140,6 +142,7 @@ function arrive(next) {
   show(next)
   if (!moved) goal = View.of(next, view.yaw, view.pitch)
   buttons()
+  if (chance) random()
 }
 
 function show(next, lit) {
@@ -173,6 +176,7 @@ function risen(c, s) {
 function step(w) {
   if (w <= 0 || pending >= 0 || rise || whole || context.length + city.deep[w] >= known[name].info.block - 1) return
   const [x0, z0, x1, z1] = city.rect.subarray(4 * w, 4 * w + 4), s = Math.sqrt(city.area[w])
+  chance = false
   pending = w
   before = view.copy()
   goal = new View([(x0 + x1) / 2, city.top[w] + .25 * s, (z0 + z1) / 2], view.yaw, view.pitch, 3.2 * s)
@@ -181,8 +185,17 @@ function step(w) {
   ask([...context, ...path(city, w)], Math.sqrt((x1 - x0) / (z1 - z0)))
 }
 
+/** onto a word that the model draws by lot */
+function random() {
+  if (!city || whole) return
+  if (pending >= 0) { chance = true; return }
+  if (rise) { rise = null; renderer.build(city.top) }
+  step(sample(city, known[name].place[END]))
+}
+
 function back() {
   if (whole) return
+  chance = false
   if (pending >= 0) {                      // on the way: stay
     pending = -1
     goal = before
@@ -336,7 +349,7 @@ function buttons() {
   $('#whole').hidden = !steps.length
   $('#whole').textContent = whole ? 'Return to the peak' : 'Whole picture'
   $('#back').hidden = !steps.length || !!whole
-  $('#replay').hidden = !!whole
+  $('#random').hidden = $('#replay').hidden = !!whole
   $('#trail').hidden = !whole
   $('#hint').textContent = whole ? 'The lit blocks lead from your first phrase to where you are. Pick any step in the list to go there.'
     : 'Each block is a word that could come next, and wider is likelier. Click one to step onto it.'
@@ -432,6 +445,7 @@ phrase.onkeydown = e => {
 form.onsubmit = e => { e.preventDefault(); const what = phrase.value.trimEnd(); phrase.blur(); form.classList.remove('changed'); start(name, what) }
 $('#ideas').onclick = e => { if (e.target.matches('button')) { form.classList.remove('changed'); start(name, e.target.textContent) } }
 $('#models').onchange = e => start(e.target.value, text)
+$('#random').onclick = random
 $('#back').onclick = back
 $('#replay').onclick = replay
 $('#whole').onclick = () => whole ? zoomIn() : zoomOut()
@@ -439,7 +453,7 @@ $('#reset').onclick = reset
 $('#save').onclick = save
 addEventListener('keydown', e => {
   if (e.target.matches('input, button') || e.metaKey || e.ctrlKey || e.altKey) return
-  const keys = { f: () => hover && step(hover.word), u: back, Backspace: back, r: reset, s: save, b: replay, w: () => whole ? zoomIn() : zoomOut(), Escape: () => zoomIn(),
+  const keys = { f: () => hover && step(hover.word), n: random, u: back, Backspace: back, r: reset, s: save, b: replay, w: () => whole ? zoomIn() : zoomOut(), Escape: () => zoomIn(),
     ArrowLeft: () => turn(-.03, 0), ArrowRight: () => turn(.03, 0), ArrowUp: () => turn(0, .03), ArrowDown: () => turn(0, -.03),
     '+': () => zoom(.5, .5, 1.15), '=': () => zoom(.5, .5, 1.15), '-': () => zoom(.5, .5, 1 / 1.15) }
   if (keys[e.key]) { e.preventDefault(); keys[e.key]() }
