@@ -1,0 +1,114 @@
+:root {
+  --night: #07080f;
+  --floor: #1d1c27;
+  --ground: #4a4568;
+  --paper: #e2d8c8;
+  --dust: #a39db4;
+  --print: 'Hoefler Text', Baskerville, 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+  --sign: 'Gill Sans', 'Gill Sans MT', Seravek, Optima, Candara, 'Trebuchet MS', sans-serif;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+
+body {
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--floor);
+  color: var(--paper);
+  font: 15px/1.4 var(--sign);
+}
+
+#city { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; outline: none; }
+#city.on-word { cursor: pointer; }
+#city.turning { cursor: grabbing; }
+#city:focus-visible { box-shadow: inset 0 0 0 2px var(--ground); }
+
+header, nav { position: fixed; top: 24px; }
+header { left: 28px; max-width: 340px; pointer-events: none; }
+nav { right: 24px; display: flex; gap: 4px; }
+
+fieldset { border: 0; padding: 0; pointer-events: auto; }
+legend { padding: 0 0 8px; color: var(--dust); }
+
+label { display: grid; grid-template-columns: 22px 1fr; gap: 12px; align-items: start; padding: 5px 0; cursor: pointer; }
+label input { position: absolute; opacity: 0; }
+/* a square with an area in proportion to the size of the model */
+label i { width: var(--side); height: var(--side); margin-top: 1px; justify-self: end; background: var(--ground); transition: background .2s; }
+label b { font-weight: 500; font-size: 17px; line-height: 22px; color: var(--dust); transition: color .2s; }
+label small { display: block; font-size: 13px; color: var(--dust); }
+label:hover b, label:has(:checked) b { color: var(--paper); }
+label:has(:checked) i { background: #19b39b; }
+label:has(:focus-visible) { outline: 2px solid var(--dust); outline-offset: 2px; }
+
+#status { margin: 12px 0 0 34px; font-size: 13px; color: var(--paper); font-variant-numeric: tabular-nums; min-height: 1.4em; }
+
+button { font: inherit; color: var(--dust); background: none; border: 0; padding: 6px 10px; cursor: pointer; }
+button:hover { color: var(--paper); }
+button:focus-visible { outline: 2px solid var(--dust); outline-offset: -1px; }
+
+#caption {
+  position: fixed; left: 0; right: 0; bottom: 0; padding: 0 24px 22px;
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  pointer-events: none;
+}
+#caption > * { pointer-events: auto; }
+#phrase {
+  width: min(100%, 900px); padding: 4px 12px;
+  font: italic clamp(24px, var(--size, 5vmin), 52px)/1.3 var(--print);
+  color: var(--paper); text-align: center; background: none; border: 0; border-bottom: 1px solid transparent; outline: none;
+  caret-color: #19b39b;
+}
+#phrase:hover { border-color: var(--ground); }
+#phrase:focus { border-color: var(--dust); }
+#go { visibility: hidden; height: 0; padding: 0 14px; color: var(--night); background: var(--paper); }
+.changed #go { visibility: visible; height: 34px; margin: 8px 0; }
+#go:hover { color: var(--night); background: #fff; }
+#hint, #ideas { color: var(--dust); font-size: 14px; }
+#ideas button { padding: 2px 6px; font: italic 16px/1.3 var(--print); color: var(--paper); }
+#ideas button:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+#label {
+  position: fixed; left: 0; top: 0; max-width: min(420px, 80vw); padding: 7px 12px 8px; pointer-events: none;
+  background: var(--night); color: var(--paper);
+}
+#label b { display: block; font: italic 21px/1.25 var(--print); overflow-wrap: anywhere; }
+#label small { font-size: 13px; color: var(--dust); font-variant-numeric: tabular-nums; }
+
+#trouble {
+  position: fixed; inset: 0; margin: auto; width: min(460px, 86vw); height: fit-content; padding: 22px 26px;
+  background: var(--night); font-size: 17px; line-height: 1.5; overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  header { top: 14px; left: 16px; right: 16px; max-width: none; }
+  legend, label small, #ideas { display: none; }
+  #models { display: flex; gap: 20px; }
+  label { gap: 8px; grid-template-columns: auto 1fr; }
+  #status { margin: 4px 0 0; }
+  nav { top: auto; bottom: 128px; right: 0; left: 0; justify-content: center; }
+  #caption { padding: 0 12px 16px; }
+}
+@media (max-height: 620px) { #ideas { display: none; } }
+
+.stuck :is(header, nav, form) { display: none; }
+
+#pin { position: fixed; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+#pin::before { content: ''; position: absolute; left: -1px; bottom: 3px; width: 2px; height: 56px; background: var(--paper); }
+#pin span { position: absolute; bottom: 59px; left: -1px; padding: 3px 10px 4px; background: var(--paper); color: var(--night); white-space: nowrap; }
+
+#trail { position: fixed; left: 28px; top: 210px; width: 290px; }
+#trail ol { list-style: none; padding: 0; max-height: calc(100dvh - 460px); min-height: 120px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--ground) transparent; }
+#trail li button { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; width: 100%; padding: 5px 0 5px 34px; text-align: left; }
+#trail li span { font: italic 19px/1.25 var(--print); color: var(--paper); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#trail li small { flex: none; font-size: 13px; color: var(--dust); font-variant-numeric: tabular-nums; }
+#trail li button:hover span { text-decoration: underline; text-underline-offset: 3px; }
+#trail p { padding: 10px 0 0 34px; font-size: 13px; color: var(--paper); }
+@media (max-width: 720px) {
+  #trail { left: 0; right: 0; top: 76px; width: auto; padding: 6px 16px 10px; background: var(--night); }
+  #trail ol { max-height: 15dvh; min-height: 0; }
+  #reset { display: none; }
+  nav button { padding: 6px 8px; white-space: nowrap; }
+  #trail li button, #trail p { padding-left: 0; }
+}
