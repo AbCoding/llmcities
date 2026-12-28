@@ -4,7 +4,7 @@ Every phrase is a city. Each block is a word that a language model could say nex
 and its area is how likely that word is. Step onto a block and it becomes the ground
 for the words after it.
 
-**https://abcoding.github.io/llm-cities-web/**
+**https://abcoding.github.io/llmcities/**
 
 The model and the picture both run on your own GPU, with WebGPU: use a current Chrome,
 Edge or Safari 26. The phrases you type never leave your browser.
