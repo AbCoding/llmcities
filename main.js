@@ -6,6 +6,7 @@ import { Tokenizer, END } from './tokenizer.js'
 import { Journey } from './journey.js'
 import { fetchInfo, fetchWords, fetchCity } from './load.js'
 import { thaw, sample } from './city.js'
+import { SCENES, tags } from './home.js'
 
 const $ = s => document.querySelector(s)
 const canvas = $('#city'), phrase = $('#phrase'), label = $('#label'), status = $('#status'), form = $('#caption')
@@ -27,6 +28,9 @@ let moved = false                          // until you move, the view fits the 
 let dirty = true, fresh = true             // fresh: the next city is a new one
 let rise = null                            // the city going up: { start, seconds, turn }
 let reading = false                        // the model has the GPU to itself, unless the view moves
+let home = document.body.classList.contains('home')       // the homepage, which explains the cities
+let level = 0                              // how many words high the city is built up
+let aside = [0, 0, 1]                      // how far the city stands from the middle of the picture, to make room for text
 let whole = null                           // the whole picture: { journey, stage, home, flight }
 let mouse = null, hover = null, drag = null, renderer, words
 
@@ -53,7 +57,7 @@ function ask(ids, wide = 1, bits = BITS) {
 function start(model, what) {
   name = model
   text = what
-  $(`#models [value=${model}]`).checked = true
+  for (const e of document.querySelectorAll(`input[value=${model}]`)) e.checked = true
   title()
   try { localStorage.model = model } catch {}
   trouble()
@@ -85,7 +89,10 @@ function start(model, what) {
 }
 
 /** the words of a model: enough to look at its cities */
-async function learn(model) {
+const learn = model => learned[model] ??= words_of(model).catch(e => { delete learned[model]; throw e })
+const learned = {}
+
+async function words_of(model) {
   const info = await fetchInfo('models/', model), { order, color } = await fetchWords('models/', info), place = new Uint16Array(order.length)
   order.forEach((t, i) => { place[t] = i })
   known[model] = { info, order, color, place }
@@ -99,6 +106,7 @@ worker.onmessage = ({ data: m }) => {
     $('#bar').hidden = false
     $('#bar').value = m.part
   } else if (m.type === 'error') {
+    if (home) return                       // it is tried again when you choose a demo
     if (m.ticket !== ticket && m.model !== name) return
     $('#bar').hidden = true
     status.textContent = ''
@@ -113,11 +121,16 @@ worker.onmessage = ({ data: m }) => {
   }
 }
 
+function measure(c, model) {
+  c.color = known[model].color
+  c.most = c.deep.reduce((a, b) => Math.max(a, b), 0)
+  c.high = c.top.reduce((a, b) => Math.max(a, b), 0)
+  return c
+}
+
 /** a city is ready: the same one in more detail, the one stepped onto, or a new one */
 function arrive(next) {
-  next.color = known[name].color
-  next.most = next.deep.reduce((a, b) => Math.max(a, b), 0)
-  next.high = next.top.reduce((a, b) => Math.max(a, b), 0)
+  measure(next, name)
   if (whole) {                             // it is for the peak, which you are not looking at now
     whole.journey.stages[whole.journey.last].city = next
     if (whole.stage === whole.journey.last) lookAt(whole.stage)
@@ -128,7 +141,7 @@ function arrive(next) {
     view = View.of(next, yaw)
     goal = null
     moved = fresh = false
-    if (!calm) rise = { start: performance.now(), seconds: 2.4, turn: 0 }
+    rise = calm ? null : { start: performance.now(), seconds: 2.4, turn: 0 }
   } else if (pending >= 0) {
     const w = pending, s = Math.sqrt(city.area[w]), o = [city.rect[4 * w], city.top[w], city.rect[4 * w + 1]]
     steps.push({ city, context, word: w, view: before })
@@ -148,7 +161,8 @@ function arrive(next) {
 function show(next, lit) {
   city = next
   renderer.set(city, city.color, lit)
-  if (rise) renderer.build(risen(city, Math.min((performance.now() - rise.start) / 1000 / rise.seconds, 1)))
+  if (rise) climb(performance.now())
+  else level = city.most
   hide()
   dirty = true
 }
@@ -160,10 +174,19 @@ function path(c, w) {
   return out.reverse()
 }
 
-/** the top of every word when part s of the way up: the first words take their time */
-function risen(c, s) {
-  const t = Math.min(6 * s + Math.max(c.most - 6, 0) * s ** 5, c.most) * (s < 1 ? 1 : Infinity), h = Float32Array.from(c.top)
-  if (s >= 1) return h
+/** build the city as far as it is by now: the first words take their time. Returns the part of the way */
+function climb(now) {
+  const { from = 0, to = city.most } = rise, s = Math.min(Math.max((now - rise.start) / 1000 / rise.seconds, 0), 1)
+  const up = s => Math.min(6 * s + Math.max(city.most - 6, 0) * s ** 5, city.most) / Math.max(city.most, 1)
+  level = s === 1 ? to : Math.abs(to - from) <= 2 ? from + (to - from) * s * s * (3 - 2 * s) : to > from ? from + (to - from) * up(s) : to + (from - to) * up(1 - s)
+  renderer.build(grown(city, level))
+  return s
+}
+
+/** the top of every word in a city that is t words high */
+function grown(c, t) {
+  const h = Float32Array.from(c.top)
+  if (t >= c.most) return h
   for (let w = 1; w < h.length; w++) {
     if (c.deep[w] >= t + 1) h[w] = h[c.par[w]]
     else if (c.deep[w] > t) h[w] = c.bot[w] + (c.top[w] - c.bot[w]) * (t + 1 - c.deep[w])
@@ -174,7 +197,7 @@ function risen(c, s) {
 // --- moving ---------------------------------------------------------------------
 
 function step(w) {
-  if (w <= 0 || pending >= 0 || rise || whole || context.length + city.deep[w] >= known[name].info.block - 1) return
+  if (w <= 0 || pending >= 0 || rise || whole || fresh || home || context.length + city.deep[w] >= known[name].info.block - 1) return
   const [x0, z0, x1, z1] = city.rect.subarray(4 * w, 4 * w + 4), s = Math.sqrt(city.area[w])
   chance = false
   pending = w
@@ -187,9 +210,9 @@ function step(w) {
 
 /** onto a word that the model draws by lot */
 function random() {
-  if (!city || whole) return
+  if (!city || whole || fresh) return
   if (pending >= 0) { chance = true; return }
-  if (rise) { rise = null; renderer.build(city.top) }
+  if (rise) { rise = null; level = city.most; renderer.build(city.top) }
   step(sample(city, known[name].place[END]))
 }
 
@@ -224,7 +247,7 @@ function reset() {
 }
 
 function replay() {
-  if (!city || pending >= 0 || whole) return
+  if (!city || pending >= 0 || whole || fresh) return
   rise = { start: performance.now(), seconds: 9, turn: calm ? 0 : .3 }
   hide()
 }
@@ -361,12 +384,12 @@ function hide() { hover = null; label.hidden = true; canvas.classList.remove('on
 
 async function look() {
   if (!mouse || !city || drag?.turned || rise || whole?.flight || pending >= 0) return
-  const at = mouse, found = await renderer.pick(view, at.x, at.y)
+  const at = mouse, found = await renderer.pick(seen(), at.x, at.y)
   if (!found) return
   if (found.city !== city || drag?.turned || pending >= 0 || !mouse) return
   hover = found
   const w = found.word
-  canvas.classList.toggle('on-word', w > 0 && !whole)
+  canvas.classList.toggle('on-word', w > 0 && !whole && !home)
   label.hidden = w <= 0
   if (w > 0) {
     const p = city.area[w]
@@ -389,7 +412,7 @@ canvas.onpointerdown = e => {
 canvas.onpointermove = e => {
   const p = spot(e), old = fingers.get(e.pointerId)
   mouse = p
-  if (fingers.size === 2 && old) {         // two fingers: zoom
+  if (fingers.size === 2 && old && !home) {         // two fingers: zoom
     const other = [...fingers].find(([id]) => id !== e.pointerId)[1], far = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
     zoom((p.x + other.x) / 2, (p.y + other.y) / 2, Math.max(far(p, other), 1) / Math.max(far(old, other), 1))
   } else if (drag && old) {
@@ -413,12 +436,13 @@ canvas.onpointerup = canvas.onpointercancel = async e => {
   if (click) {
     const p = spot(e)
     let found
-    for (let i = 0; i < 20 && !(found = await renderer.pick(view, p.x, p.y)); i++) await new Promise(r => setTimeout(r, 10))
-    if (found?.city === city) step(found.word)
+    for (let i = 0; i < 20 && !(found = await renderer.pick(seen(), p.x, p.y)); i++) await new Promise(r => setTimeout(r, 10))
+    if (home) { mouse = p; look() } else if (found?.city === city) step(found.word)
   } else look()
 }
 canvas.onpointerleave = () => { mouse = null; if (!drag) hide() }
 canvas.addEventListener('wheel', e => {
+  if (home) return                         // scroll the page
   e.preventDefault()
   const p = spot(e)
   zoom(p.x, p.y, Math.exp(-Math.max(-60, Math.min(60, e.deltaY * (e.deltaMode ? 16 : 1))) * (e.ctrlKey ? .012 : .003)))
@@ -451,13 +475,107 @@ $('#replay').onclick = replay
 $('#whole').onclick = () => whole ? zoomIn() : zoomOut()
 $('#reset').onclick = reset
 $('#save').onclick = save
+$('#about').onclick = () => { history.pushState(null, '', location.pathname + location.search); goHome() }
 addEventListener('keydown', e => {
-  if (e.target.matches('input, button') || e.metaKey || e.ctrlKey || e.altKey) return
+  if (home || e.target.matches('input, button') || e.metaKey || e.ctrlKey || e.altKey) return
   const keys = { f: () => hover && step(hover.word), n: random, u: back, Backspace: back, r: reset, s: save, b: replay, w: () => whole ? zoomIn() : zoomOut(), Escape: () => zoomIn(),
     ArrowLeft: () => turn(-.03, 0), ArrowRight: () => turn(.03, 0), ArrowUp: () => turn(0, .03), ArrowDown: () => turn(0, -.03),
     '+': () => zoom(.5, .5, 1.15), '=': () => zoom(.5, .5, 1.15), '-': () => zoom(.5, .5, 1 / 1.15) }
   if (keys[e.key]) { e.preventDefault(); keys[e.key]() }
 })
+
+// --- the homepage -------------------------------------------------------------------
+
+const which = $('#which'), picked = () => which.querySelector(':checked').value, demos = [...$('#demo').querySelectorAll('button')]
+const built = {}                           // the cities it shows
+let lean = .5                              // how steeply it looks down
+let scene = null, demo = 0                 // the part you are reading, and the demo you point at
+
+/** what the camera sees */
+const seen = () => aside[0] || aside[1] || aside[2] !== 1 ? view.beside(...aside, renderer.W / renderer.H) : view
+const room_for_text = () => innerWidth > 720 ? [.19, -.03, 1] : [0, .19, .84]
+
+/** the city for the part that you are reading */
+async function follow() {
+  if (!home || !renderer) return
+  const middle = innerHeight * .55, now = [...document.querySelectorAll('#home section')].findLast(e => e.getBoundingClientRect().top < middle) ?? $('#top')
+  scene = now.dataset.scene
+  const { model, idea, height = Infinity, pitch = .5 } = SCENES[scene] ?? { model: picked(), idea: demo }, key = `${model}.${idea}`
+  const c = await (built[key] ??= learn(model).then(() => fetchCity('models/', known[model].info, idea)).then(b => b && measure(thaw(b), model)).catch(e => { console.error(e); delete built[key] }))
+  const mine = SCENES[scene] ?? { model: picked(), idea: demo }
+  if (!c || !home || mine.model !== model || mine.idea !== idea || (mine.height ?? Infinity) !== height) return
+  const to = Math.min(height, c.most), other = city !== c
+  if (view && (other || pitch !== lean)) goal = View.of(c, view.yaw, pitch)
+  lean = pitch
+  if (!other && (rise ? rise.to : level) === to) return
+  rise = { start: performance.now(), seconds: calm ? .001 : Math.abs(to - (other ? 0 : level)) > 2 ? 2 : .9, turn: 0, from: other ? 0 : level, to }
+  if (other) {
+    name = model
+    view ??= View.of(c, .62, pitch)
+    show(c)
+  }
+  hide()
+}
+
+function goHome() {
+  home = true
+  ticket++                                 // answers that are still on their way are not wanted any more
+  pending = -1
+  steps = []
+  whole = rise = goal = null
+  chance = early = reading = false
+  city = null
+  lean = 0
+  hide()
+  trouble()
+  buttons()
+  document.body.classList.add('home')
+  scrollTo(0, 0)
+  follow()
+}
+
+/** from the homepage to a city. The one you were looking at sinks into the ground */
+function enter(model, what) {
+  home = false
+  document.body.classList.remove('home')
+  scrollTo(0, 0)
+  hide()
+  if (city) rise = { start: performance.now(), seconds: calm ? .001 : .5, turn: 0, from: level, to: 0 }
+  start(model, what)
+  canvas.focus({ preventScroll: true })
+}
+
+/** the model and the phrase in the address, if it has them */
+function address() {
+  const [, model, what] = location.hash.match(/^#(\w+)\/(.*)$/) ?? []
+  if (!NAMES[model]) return null
+  try { return [model, decodeURIComponent(what) || 'Once upon a'] } catch { return [model, 'Once upon a'] }
+}
+
+const choose = async what => {
+  await booted
+  if (!renderer || !home) return
+  history.pushState(null, '', location.pathname + location.search)       // so that Back leads here
+  enter(picked(), what)
+}
+demos.forEach((b, i) => {
+  b.onclick = () => choose(IDEAS[i])
+  b.onpointerenter = b.onfocus = () => { demo = i; follow() }
+})
+which.onchange = follow
+$('#own').onsubmit = e => { e.preventDefault(); choose($('#mine').value.trimEnd()) }
+for (const a of document.querySelectorAll('.go a')) a.onclick = e => { e.preventDefault(); $(a.hash).scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }) }
+addEventListener('scroll', follow, { passive: true })
+addEventListener('resize', follow)
+addEventListener('popstate', async () => {
+  await booted
+  if (!renderer) return
+  const to = address()
+  if (to) enter(...to)
+  else if (!home) goHome()
+})
+
+// --- frame by frame -----------------------------------------------------------------
 
 let last = 0
 function tick(now) {
@@ -468,8 +586,7 @@ function tick(now) {
   if (!renderer.after) { renderer.prepare(); return }
   if (!view) return
   if (rise && renderer.flying < 2) {
-    const s = (now - rise.start) / 1000 / rise.seconds
-    renderer.build(risen(city, Math.min(Math.max(s, 0), 1)))
+    const s = climb(now)
     if (rise.turn && s < 1) { view.yaw += rise.turn * dt; if (goal) goal.yaw = view.yaw }
     if (s >= 1) { rise = null; look() }
     dirty = true
@@ -487,33 +604,44 @@ function tick(now) {
     }
     dirty = true
   }
+  const room = home ? room_for_text() : [0, 0, 1]
+  if (room.some((v, i) => Math.abs(v - aside[i]) > 1e-4)) {
+    const q = calm ? 1 : 1 - Math.exp(-6 * dt)
+    aside = aside.map((v, i) => Math.abs(room[i] - v) < 1e-3 ? room[i] : v + (room[i] - v) * q)
+    dirty = true
+  }
   pin()
+  tags($('#tags'), home && !rise && !goal && SCENES[scene]?.tag, city, w => plain(path(city, w)), p => seen().project(p, renderer.W / renderer.H), canvas)
   const busy = renderer.flying > 1
-  if (dirty || !reading) renderer.frame(view, dirty, reading || !ready[name])
+  if (dirty || !reading) renderer.frame(seen(), dirty, reading || !ready[name])
   if (!busy) dirty = false
 }
 
 async function main() {
-  const [, model, what] = location.hash.match(/^#(\w+)\/(.*)$/) ?? []
+  const to = address()
   let kept
   try { kept = localStorage.model } catch {}
-  let first = 'Once upon a'
-  try { if (what) first = decodeURIComponent(what) } catch {}
-  const chosen = NAMES[model] ? model : NAMES[kept] ? kept : 'tinystories'
-  $(`#models [value=${chosen}]`).checked = true
-  phrase.value = first
-  fit()
-  if (navigator.gpu) worker.postMessage({ model: chosen })       // all of this side by side
-  const learning = learn(chosen), reading = Tokenizer.load('merges.txt')
-  learning.catch(() => {})                 // start() tries again and says what is wrong
+  const chosen = to?.[0] ?? (NAMES[kept] ? kept : 'tinystories')
+  for (const e of document.querySelectorAll(`input[value=${chosen}]`)) e.checked = true
+  if (home && to) home = false
+  if (!home && !to) home = true
+  document.body.classList.toggle('home', home)
+  if (to) {
+    phrase.value = to[1]
+    fit()
+    if (navigator.gpu) worker.postMessage({ model: chosen })     // all of this side by side
+  }
+  const learning = learn(home ? 'tinystories' : chosen), reading = Tokenizer.load('merges.txt')
+  learning.catch(() => {})                 // it is tried again later, which says what is wrong
   renderer = await Renderer.start(canvas).catch(e => { console.error(e); return null })
   document.body.classList.toggle('stuck', !renderer)
-  if (!renderer) return trouble('This page runs the language model on your own GPU, and this browser does not offer it one. Open the page in a current Chrome, Edge or Safari 26, with hardware acceleration turned on.')
+  if (!renderer) return home || trouble($('#needs').textContent)
   renderer.device.lost.then(e => trouble(`The GPU stopped drawing. Reload the page to start again. ${e.message}`))
   words = await reading
   await learning.catch(() => {})
-  start(chosen, first)
+  if (home) follow()
+  else start(...to)
   requestAnimationFrame(tick)
 }
 
-main().catch(e => { console.error(e); trouble(e.message) })
+const booted = main().catch(e => { console.error(e); trouble(e.message) })

@@ -23,3 +23,8 @@ To run a copy: `python -m http.server 8765`, then open http://localhost:8765.
 - TinyStories-8M is by Ronen Eldan and Yuanzhi Li ([paper](https://arxiv.org/abs/2305.07759)).
   Its weights are not in this repository: your browser downloads them from
   [its page on Hugging Face](https://huggingface.co/roneneldan/TinyStories-8M).
+
+Inspired by 3Blue1Brown's series *Compression is Intelligence*:
+[part 1](https://www.youtube.com/watch?v=l6DKRf-fAAM),
+[part 2](https://www.youtube.com/watch?v=GlYgs6v2YfU),
+[part 3](https://www.youtube.com/watch?v=qbsb9DpdZ6s).

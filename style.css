@@ -32,8 +32,8 @@ nav { right: 24px; max-width: calc(100vw - 400px); display: flex; flex-wrap: wra
 fieldset { border: 0; padding: 0; pointer-events: auto; }
 legend { padding: 0 0 8px; color: var(--dust); }
 
-label { display: grid; grid-template-columns: 22px 1fr; gap: 12px; align-items: start; padding: 5px 0; cursor: pointer; }
-label input { position: absolute; opacity: 0; }
+fieldset label { display: grid; grid-template-columns: 22px 1fr; gap: 12px; align-items: start; padding: 5px 0; cursor: pointer; }
+fieldset label input { position: absolute; opacity: 0; }
 /* a square with an area in proportion to the size of the model */
 label i { width: var(--side); height: var(--side); margin-top: 1px; justify-self: end; background: var(--ground); transition: background .2s; }
 label b { font-weight: 500; font-size: 17px; line-height: 22px; color: var(--dust); transition: color .2s; }
@@ -118,3 +118,60 @@ button:focus-visible { outline: 2px solid var(--dust); outline-offset: -1px; }
 #bar::-webkit-progress-value { background: #19b39b; }
 #bar::-moz-progress-bar { background: #19b39b; }
 @media (max-width: 720px) { #bar { margin-left: 0; } }
+
+/* the homepage: text on the left, or below on a phone, and the city beside it */
+.home { height: auto; overflow: visible; }
+.home #city { height: 100lvh; touch-action: pan-y; }
+.home > :is(header, nav, #caption, #trail), body:not(.home) > :is(#home, #tags) { display: none; }
+
+#home { position: relative; pointer-events: none; font-size: 18px; line-height: 1.5; }
+#home section { min-height: 115svh; padding: 48px clamp(28px, 6vw, 96px); display: flex; align-items: center; }
+#home #top { min-height: 100svh; }
+#home section > div { width: min(430px, 40vw); pointer-events: auto; }
+#home :is(h1, h2) { font-family: var(--print); font-weight: 400; text-wrap: balance; }
+#home h1 { font-size: clamp(44px, 5.6vw, 80px); line-height: 1; margin: 14px 0 24px; }
+#home h2 { font-size: clamp(30px, 3vw, 42px); line-height: 1.12; margin-bottom: 18px; }
+#home p + p { margin-top: 14px; }
+#home q { font: italic 1.12em/1 var(--print); quotes: none; }
+#home .name { color: var(--dust); }
+#home a { color: var(--paper); text-underline-offset: 4px; text-decoration-color: var(--dust); }
+#home a:hover { text-decoration-color: var(--paper); }
+#home a:focus-visible { outline: 2px solid var(--dust); outline-offset: 3px; }
+#home .go { margin-top: 30px; display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: center; }
+#home .solid { padding: 9px 18px 10px; background: var(--paper); color: var(--night); text-decoration: none; }
+#home .solid:hover { background: #fff; }
+.videos { margin-top: 12px; padding-left: 1.3em; }
+.videos li { padding: 3px 0; }
+.videos li::marker { color: var(--dust); }
+
+#needs, .stuck #choose { display: none; }
+.stuck #needs { display: block; }
+.stuck.home #city { background: var(--floor) url(city.jpg) center / cover no-repeat; }
+#which { margin: 16px 0 10px; font-size: 15px; line-height: 1.4; }
+#demo { list-style: none; padding: 0; }
+#demo button { display: block; width: calc(100% + 24px); margin-left: -12px; padding: 6px 12px 7px; text-align: left; font-size: 15px; line-height: 1.4; }
+#demo button:is(:hover, :focus-visible) { background: var(--ground); color: var(--paper); }
+#demo b { display: block; font: italic 25px/1.25 var(--print); color: var(--paper); }
+#own { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; font-size: 15px; }
+#own label { width: 100%; color: var(--dust); }
+#own input { flex: 1 1 180px; min-width: 0; padding: 6px 10px; font: italic 20px/1.3 var(--print); color: var(--paper); background: var(--night); border: 1px solid var(--dust); outline: none; }
+#own input:focus { border-color: var(--paper); }
+
+#tags { position: fixed; inset: 0; pointer-events: none; }
+#tags span { position: absolute; left: 0; top: 0; padding: 2px 9px 4px; background: var(--night); color: var(--paper); white-space: nowrap; font-size: 14px; font-variant-numeric: tabular-nums; }
+#tags b { font: italic 19px/1.2 var(--print); }
+
+@media (max-width: 720px) {
+  #home { font-size: 17px; }
+  #home section { align-items: flex-end; padding: 0; min-height: 125svh; }
+  #home section > div { width: 100%; padding: 22px 20px 26px; background: var(--night); }
+  #home #demos { min-height: 0; }
+  .stuck.home #city { background-size: auto 60lvh; background-position: 72% 0; }
+  #tags span { padding: 1px 6px 2px; font-size: 12px; }
+  #tags b { font-size: 16px; }
+  #home h1 { margin: 8px 0 14px; }
+  #home h2 { margin-bottom: 12px; }
+  #home label small { display: block; }
+  #home legend { display: block; }
+  #about { position: fixed; top: 9px; right: 6px; }
+}

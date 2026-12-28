@@ -29,6 +29,12 @@ export class View {
     return [add(this.at, f, -this.away), add(add(f, r, (x - .5) * w), u, (.5 - y) * h)]
   }
 
+  /** the same view with everything moved in the picture, x to the right and y up, by a part of its size, from farther away */
+  beside(x, y, far, aspect) {
+    const [, r, u] = this.axes(), away = this.away * far
+    return new View(add(add(this.at, r, -x * SPAN * Math.max(aspect, 1) * away), u, -y * SPAN * Math.max(1 / aspect, 1) * away), this.yaw, this.pitch, away)
+  }
+
   /** where a point is in the picture, from 0 to 1 */
   project(p, aspect) {
     const [f, r, u] = this.axes(), d = add(add(p, this.at, -1), f, this.away), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], z = dot(d, f)

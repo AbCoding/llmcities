@@ -9,12 +9,91 @@
 <link rel="stylesheet" href="style.css">
 <link rel="preconnect" href="https://huggingface.co" crossorigin>
 <link rel="preload" href="merges.txt" as="fetch" crossorigin>
-<link rel="modulepreload" href="render.js"><link rel="modulepreload" href="shaders.js"><link rel="modulepreload" href="tokenizer.js"><link rel="modulepreload" href="journey.js">
+<link rel="modulepreload" href="render.js"><link rel="modulepreload" href="shaders.js"><link rel="modulepreload" href="tokenizer.js"><link rel="modulepreload" href="journey.js"><link rel="modulepreload" href="home.js">
 <link rel="modulepreload" href="load.js"><link rel="modulepreload" href="convert.js"><link rel="modulepreload" href="city.js"><link rel="modulepreload" href="model.js">
 <script type="module" src="main.js"></script>
 </head>
-<body>
+<body class="home">
+<script>if (/^#\w+\//.test(location.hash)) document.body.className = ''</script>
 <canvas id="city" tabindex="0" aria-label="The city. Drag to turn it, scroll to zoom, click a block to step onto that word."></canvas>
+
+<main id="home">
+  <section data-scene="all" id="top">
+    <div>
+      <p class="name">LLM Cities</p>
+      <h1>Every phrase is a city</h1>
+      <p>Give a language model a phrase, and it weighs up every word that could come next. Here those words are blocks on a square of ground. This is the city of <q>I love</q>.</p>
+      <p class="go"><a class="solid" href="#demos">Choose a demo</a> <a href="#how">See how it works</a></p>
+    </div>
+  </section>
+  <section data-scene="ground" id="how">
+    <div>
+      <h2>A phrase is an empty square</h2>
+      <p>A language model does one thing: it reads a phrase and gives every word it knows a chance of coming next.</p>
+      <p>This square is all of that chance after <q>I love</q>, 100% of it, before it is handed out.</p>
+    </div>
+  </section>
+  <section data-scene="plots">
+    <div>
+      <h2>Each next word gets its share</h2>
+      <p>The area of a block is the probability of its word. The small TinyStories model gives <q>to</q> almost half of the ground, and <q>my</q> almost a quarter.</p>
+      <p>Similar words have similar colors and stand near each other.</p>
+    </div>
+  </section>
+  <section data-scene="all">
+    <div>
+      <h2>The words after that build on the roofs</h2>
+      <p><q>I love to</q> is a phrase as well, so its roof is the ground of another city, and the same goes for every roof above it.</p>
+      <p>The area of a roof is the chance of the whole text that leads there. The city would go on forever, but blocks too small to see are left out.</p>
+    </div>
+  </section>
+  <section data-scene="tower">
+    <div>
+      <h2>A tower means the model is sure</h2>
+      <p>After <q>1, 2, 3, 4,</q> the larger model, GPT-2, is 95% sure of <q>5</q>. What follows is nearly certain too, so each roof is almost as wide as the one below, and they stack up.</p>
+      <p>Where many words could come next, the town stays low.</p>
+    </div>
+  </section>
+  <section data-scene="bits">
+    <div>
+      <h2>Wide blocks are cheap to store</h2>
+      <p>To save a text in as few bits as possible, give short codes to likely words. At best, a word with half of the ground costs 1 bit, a quarter costs 2 bits and an eighth costs 3. The labels show the cost of each word here.</p>
+      <p>So a model that predicts well also compresses well. Training a language model means lowering this very number: the average cost of the word that really came next.</p>
+      <p>That is the idea behind the phrase <q>compression is intelligence</q>. This project was inspired by the 3Blue1Brown series of that name, by Grant Sanderson:</p>
+      <ol class="videos">
+        <li><a href="https://www.youtube.com/watch?v=l6DKRf-fAAM" target="_blank" rel="noopener">How to invent entropy</a></li>
+        <li><a href="https://www.youtube.com/watch?v=GlYgs6v2YfU" target="_blank" rel="noopener">Cross-entropy: Compression ratios as loss functions</a></li>
+        <li><a href="https://www.youtube.com/watch?v=qbsb9DpdZ6s" target="_blank" rel="noopener">This algorithm changed how I think about compression</a></li>
+      </ol>
+    </div>
+  </section>
+  <section data-scene="demo" id="demos">
+    <div>
+      <h2>Choose a demo</h2>
+      <p id="needs">The demos run the language model on your own GPU, and this browser does not offer it one. Open the page in a current Chrome, Edge or Safari 26, with hardware acceleration turned on.</p>
+      <div id="choose">
+        <p>The model runs on your own GPU, and your phrases stay on this device. It is downloaded once, and there is a city to look at meanwhile.</p>
+        <fieldset id="which">
+          <legend>Who finishes the phrase</legend>
+          <label><input type="radio" name="which" value="tinystories"><i style="--side: 9px"></i><span><b>TinyStories</b> <small>79 MB, fast, children’s stories only</small></span></label>
+          <label><input type="radio" name="which" value="gpt2"><i style="--side: 22px"></i><span><b>GPT-2</b> <small>118 MB, slower, knows the web of 2019</small></span></label>
+        </fieldset>
+        <ul id="demo">
+          <li><button type="button"><b>Once upon a</b> <span><q>time</q> takes 99% of the ground. The choices begin on its roof.</span></button></li>
+          <li><button type="button"><b>I love</b> <span>No single word wins, so several share the ground.</span></button></li>
+          <li><button type="button"><b>1, 2, 3, 4,</b> <span>GPT-2 builds a tower. TinyStories is less sure how to count.</span></button></li>
+          <li><button type="button"><b>The capital of France is</b> <span>Neither model puts Paris first. See what they say instead.</span></button></li>
+        </ul>
+        <form id="own">
+          <label for="mine">Or start with your own phrase</label>
+          <input id="mine" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" maxlength="600" required>
+          <button class="solid">Build this city</button>
+        </form>
+      </div>
+    </div>
+  </section>
+</main>
+<div id="tags" aria-hidden="true"></div>
 
 <header>
   <fieldset id="models">
@@ -33,6 +112,7 @@
   <button id="replay">Build again</button>
   <button id="reset">Reset view</button>
   <button id="save">Save picture</button>
+  <button id="about">How it works</button>
 </nav>
 
 <form id="caption">
